@@ -12,14 +12,14 @@ import {
 import { extension_settings, getContext } from '../../../extensions.js';
 
 const EXTENSION_NAME = 'st-task-shop';
-const VERSION = '4.1.1';
+const VERSION = '4.1.2';
 const PROMPT_TAG = 'st_task_shop_system';
 const TAIL_PROMPT_TAG = 'st_task_shop_tail_protocol';
 const DATA_PATH = '/sdcard/Download/Operit/task_shop_data.json';
 const BACKUP_PATH = '/sdcard/Download/Operit/task_shop_data.json.bak';
 const CHAT_DIR = '/sdcard/Download/Operit/task_shop_chats/';
 const ACTIVE_CHAT_PATH = '/sdcard/Download/Operit/task_shop_active_chat.json';
-const BALL_POS_STORAGE_KEY = 'st_task_shop_ball_pos_v2';
+const BALL_POS_STORAGE_KEY = 'st_task_shop_ball_pos_v3';
 const MAX_STORED_CHAT_BACKUPS = 8;
 const MAX_FLOOR_SNAPSHOTS = 3;
 
@@ -1433,10 +1433,21 @@ async function openPanel() {
     iframe.srcdoc = htmlWithEarlyBridge;
 }
 
-function getViewportSize() {
-    const vw = window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth || 360;
-    const vh = window.visualViewport?.height || window.innerHeight || document.documentElement.clientHeight || 640;
-    return { w: vw, h: vh };
+function getLayoutViewportSize() {
+    const w = window.innerWidth || document.documentElement.clientWidth || 360;
+    const h = window.innerHeight || document.documentElement.clientHeight || 640;
+    return { w, h };
+}
+
+function isKeyboardLikelyOpen() {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable)) {
+        return true;
+    }
+    if (window.visualViewport && window.innerHeight && window.visualViewport.height < window.innerHeight * 0.82) {
+        return true;
+    }
+    return false;
 }
 
 function loadSavedBallPos() {
@@ -1444,37 +1455,40 @@ function loadSavedBallPos() {
         const raw = localStorage.getItem(BALL_POS_STORAGE_KEY);
         if (!raw) return null;
         const p = JSON.parse(raw);
-        if (typeof p?.right === 'number' && Number.isFinite(p.right) && typeof p?.bottom === 'number' && Number.isFinite(p.bottom)) {
+        if (typeof p?.left === 'number' && Number.isFinite(p.left) && typeof p?.top === 'number' && Number.isFinite(p.top)) {
             return p;
         }
     } catch {}
     return null;
 }
 
-function clampBallPosition(ball, rightPx, bottomPx) {
-    const { w, h } = getViewportSize();
+function clampBallPosition(ball, leftPx, topPx) {
+    const { w, h } = getLayoutViewportSize();
     const bw = ball.offsetWidth || 48;
     const bh = ball.offsetHeight || 48;
-    const safeR = Number.isFinite(rightPx) ? rightPx : 14;
-    const safeB = Number.isFinite(bottomPx) ? bottomPx : 96;
-    const clampedRight = Math.max(6, Math.min(w - bw - 6, Math.round(safeR)));
-    const clampedBottom = Math.max(6, Math.min(h - bh - 6, Math.round(safeB)));
+    const safeL = Number.isFinite(leftPx) ? leftPx : (w - bw - 14);
+    const safeT = Number.isFinite(topPx) ? topPx : (h - bh - 96);
+    const clampedLeft = Math.max(6, Math.min(w - bw - 6, Math.round(safeL)));
+    const clampedTop = Math.max(6, Math.min(h - bh - 6, Math.round(safeT)));
     ball.style.setProperty('inset', 'auto', 'important');
-    ball.style.setProperty('left', 'auto', 'important');
-    ball.style.setProperty('top', 'auto', 'important');
-    ball.style.setProperty('right', `${clampedRight}px`, 'important');
-    ball.style.setProperty('bottom', `${clampedBottom}px`, 'important');
-    return { right: clampedRight, bottom: clampedBottom };
+    ball.style.setProperty('right', 'auto', 'important');
+    ball.style.setProperty('bottom', 'auto', 'important');
+    ball.style.setProperty('left', `${clampedLeft}px`, 'important');
+    ball.style.setProperty('top', `${clampedTop}px`, 'important');
+    return { left: clampedLeft, top: clampedTop };
 }
 
 function applyInitialBallPosition(ball) {
     const saved = loadSavedBallPos();
     if (saved) {
-        clampBallPosition(ball, saved.right, saved.bottom);
+        clampBallPosition(ball, saved.left, saved.top);
         return;
     }
+    const { w, h } = getLayoutViewportSize();
+    const bw = ball.offsetWidth || 48;
+    const bh = ball.offsetHeight || 48;
     const narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
-    clampBallPosition(ball, narrow ? 12 : 18, narrow ? 96 : 92);
+    clampBallPosition(ball, w - bw - (narrow ? 12 : 18), h - bh - (narrow ? 96 : 92));
 }
 
 function bindFloatingBallDragAndClick(ball) {
@@ -1482,8 +1496,8 @@ function bindFloatingBallDragAndClick(ball) {
     let moved = false;
     let startX = 0;
     let startY = 0;
-    let startRight = 16;
-    let startBottom = 92;
+    let startLeft = 0;
+    let startTop = 0;
     let activePointerId = null;
 
     ball.addEventListener('pointerdown', (e) => {
@@ -1494,9 +1508,8 @@ function bindFloatingBallDragAndClick(ball) {
         startX = e.clientX;
         startY = e.clientY;
         const rect = ball.getBoundingClientRect();
-        const { w, h } = getViewportSize();
-        startRight = w - rect.right;
-        startBottom = h - rect.bottom;
+        startLeft = rect.left;
+        startTop = rect.top;
         try { ball.setPointerCapture(e.pointerId); } catch {}
     });
 
@@ -1510,7 +1523,7 @@ function bindFloatingBallDragAndClick(ball) {
         }
         if (moved) {
             e.preventDefault();
-            clampBallPosition(ball, startRight - dx, startBottom - dy);
+            clampBallPosition(ball, startLeft + dx, startTop + dy);
         }
     });
 
@@ -1523,8 +1536,7 @@ function bindFloatingBallDragAndClick(ball) {
 
         if (moved) {
             const rect = ball.getBoundingClientRect();
-            const { w, h } = getViewportSize();
-            const pos = clampBallPosition(ball, w - rect.right, h - rect.bottom);
+            const pos = clampBallPosition(ball, rect.left, rect.top);
             try { localStorage.setItem(BALL_POS_STORAGE_KEY, JSON.stringify(pos)); } catch {}
         } else {
             openPanel();
@@ -1534,14 +1546,13 @@ function bindFloatingBallDragAndClick(ball) {
     ball.addEventListener('pointerup', finishPointer);
     ball.addEventListener('pointercancel', finishPointer);
 
-    const onResize = () => {
-        if (ball.style.display === 'none') return;
-        const rect = ball.getBoundingClientRect();
-        const { w, h } = getViewportSize();
-        clampBallPosition(ball, w - rect.right, h - rect.bottom);
-    };
-    window.addEventListener('resize', onResize);
-    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('resize', () => {
+        if (ball.style.display === 'none' || isKeyboardLikelyOpen()) return;
+        const saved = loadSavedBallPos();
+        if (saved) {
+            clampBallPosition(ball, saved.left, saved.top);
+        }
+    });
 }
 
 function syncFloatingBallVisibility() {
