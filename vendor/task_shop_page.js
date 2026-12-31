@@ -628,7 +628,7 @@ body {
       </div>
     </div>
     <div class='hero-head'>
-      <span class='u-label'>主角名单（手动添加，全部显示）</span>
+      <span class='u-label'>主角名单（自动同步酒馆 User / 剧情建档）</span>
       <span class='meta' id='hero-count'>0 位</span>
     </div>
     <div class='hero-list' id='hero-list'></div>
@@ -1804,7 +1804,7 @@ function renderProtagonist(data) {
       '<div class="u-field"><div class="u-label">当前状态</div><div class="u-value">' + esc(h.status || '未设定') + '</div></div>' +
       '<div class="u-field wide"><div class="u-label">补充备注</div><div class="u-value">' + esc(h.notes || '未设定') + '</div></div>' +
       '</div></div>';
-  }).join('') : '<div class="empty">还没有主角，点右上角「＋添加主角」手动添加（AI 不会自动新增名单）</div>';
+  }).join('') : '<div class="empty">还没有主角，开始对话后会自动同步酒馆 User 或由剧情自动建档，也可点右上角「＋添加主角」手动添加</div>';
   var eq = Array.isArray(u.equipment) ? u.equipment : [];
   $('equip-count').innerText = eq.length + ' 件';
   $('equip-list').innerHTML = eq.length ? eq.map(function (e) {

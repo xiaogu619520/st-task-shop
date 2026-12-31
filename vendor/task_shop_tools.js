@@ -2439,13 +2439,20 @@ exports.set_system_identity = function (params) {
 exports.advance_story_time = function (params) {
   params = params || {};
   return runWithLock(false, function (data) {
-    var delta = Number(params.delta);
-    if (!isFinite(delta) || isNaN(delta) || delta <= 0) {
-      return { success: false, message: "delta 必须是大于 0 的数值" };
+    var delta = params.delta !== undefined && params.delta !== null && params.delta !== "" ? Number(params.delta) : 0;
+    if (!isFinite(delta) || isNaN(delta) || delta < 0) {
+      return { success: false, message: "delta 必须是非负数值" };
     }
     var w = data.world;
     var unit = unitOf(w);
     var curName = currencyOf(w);
+    if (delta === 0) {
+      if (params.label != null && String(params.label).trim() !== "") {
+        w.story_label = String(params.label).trim();
+        return { success: true, message: "剧情阶段已更新为「" + w.story_label + "」。", data: { world: w } };
+      }
+      return { success: true, skipSave: true, message: "剧情时间无推进。" };
+    }
     w.story_time = (Number(w.story_time) || 0) + delta;
     if (params.label != null && String(params.label).trim() !== "") w.story_label = String(params.label).trim();
 
@@ -2643,7 +2650,8 @@ exports.manage_prop = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create") act = "add";
+    if (!rawAct) act = "add";
+    else if (rawAct === "create" || rawAct === "upsert") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "use") act = "consume";
     else if (rawAct === "wear") act = "equip";
@@ -2653,11 +2661,22 @@ exports.manage_prop = function (params) {
       return { success: false, message: "action 必须为 add / update / consume / equip / remove" };
     }
 
+    var lookup = params.prop_id || params.name;
+    var existingIdx = findByIdOrField(data.props, lookup, "name");
+    if (act === "update" && existingIdx < 0 && params.name && String(params.name).trim()) {
+      act = "add";
+    }
+
     if (act === "add") {
       var name = params.name != null ? String(params.name).trim() : "";
       if (!name) return { success: false, message: "新增道具时 name 不能为空" };
-      var qty = params.quantity !== undefined && params.quantity !== null && params.quantity !== "" ? parseInt(params.quantity, 10) : 1;
-      if (isNaN(qty) || qty < 1) return { success: false, message: "quantity 必须是 >= 1 的整数" };
+      var rawQty = params.quantity !== undefined && params.quantity !== null && params.quantity !== "" ? Number(params.quantity) : 1;
+      if (isNaN(rawQty) || !isFinite(rawQty)) rawQty = 1;
+      var qty = Math.round(rawQty);
+      if (qty === 0) {
+        return { success: true, skipSave: true, message: "道具「" + name + "」数量为 0，已跳过放入背包。" };
+      }
+      if (qty < 0) return { success: false, message: "quantity 不能为负数" };
 
       var addCatHint = newCategoryHint(data, params.category);
 
@@ -2677,8 +2696,7 @@ exports.manage_prop = function (params) {
       };
     }
 
-    var lookup = params.prop_id || params.name;
-    var idx = findByIdOrField(data.props, lookup, "name");
+    var idx = existingIdx;
     if (idx < 0) return { success: false, message: "未找到道具: " + String(lookup || "") };
     var target = data.props[idx];
 
@@ -2690,7 +2708,7 @@ exports.manage_prop = function (params) {
       if (params.description !== undefined && params.description !== null) target.description = String(params.description).trim();
       if (params.icon != null && String(params.icon).trim() !== "") target.icon = String(params.icon).trim();
       if (params.quantity !== undefined && params.quantity !== null && params.quantity !== "") {
-        var nq = parseInt(params.quantity, 10);
+        var nq = Math.round(Number(params.quantity));
         if (isNaN(nq) || nq < 0) return { success: false, message: "quantity 必须 >= 0" };
         target.quantity = nq;
         if (nq === 0) data.props.splice(idx, 1);
@@ -2733,8 +2751,11 @@ exports.manage_prop = function (params) {
       return { success: true, message: "已移除道具「" + removed.name + "」。", data: removed };
     }
 
-    var useQty = params.quantity !== undefined && params.quantity !== null && params.quantity !== "" ? parseInt(params.quantity, 10) : 1;
-    if (isNaN(useQty) || useQty < 1) return { success: false, message: "consume 时 quantity 必须 >= 1" };
+    var rawUseQty = params.quantity !== undefined && params.quantity !== null && params.quantity !== "" ? Number(params.quantity) : 1;
+    if (isNaN(rawUseQty) || !isFinite(rawUseQty)) rawUseQty = 1;
+    var useQty = Math.round(rawUseQty);
+    if (useQty === 0) return { success: true, skipSave: true, message: "道具「" + target.name + "」消耗数量为 0，无变化。" };
+    if (useQty < 0) return { success: false, message: "consume 时 quantity 不能为负数" };
     var curQty = Number(target.quantity) || 0;
     if (curQty < useQty) return { success: false, message: "道具「" + target.name + "」数量不足（剩余 " + curQty + "，需要 " + useQty + "）" };
     target.quantity = curQty - useQty;
@@ -2931,9 +2952,12 @@ exports.manage_shop = function (params) {
 exports.adjust_points = function (params) {
   params = params || {};
   return runWithLock(false, function (data) {
-    var amount = Number(params.amount);
-    if (!isFinite(amount) || isNaN(amount) || amount === 0) {
-      return { success: false, message: "amount 必须是非 0 数值" };
+    var amount = params.amount !== undefined && params.amount !== null && params.amount !== "" ? Number(params.amount) : 0;
+    if (!isFinite(amount) || isNaN(amount)) {
+      return { success: false, message: "amount 必须是有效数值" };
+    }
+    if (amount === 0) {
+      return { success: true, skipSave: true, message: "货币无变动。" };
     }
     var curName = currencyOf(data.world);
     var reason = params.reason != null && String(params.reason).trim() !== "" ? String(params.reason).trim() : "剧情调整";
@@ -2956,9 +2980,15 @@ exports.manage_resource = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create") act = "add";
+    if (!rawAct) act = "add";
+    else if (rawAct === "create" || rawAct === "upsert" || rawAct === "set") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "change" || rawAct === "delta") act = "adjust";
+    else if (rawAct === "consume" || rawAct === "spend" || rawAct === "deduct") {
+      act = "adjust";
+      var spendAmt = Number(params.amount);
+      if (isFinite(spendAmt) && spendAmt > 0) params = Object.assign({}, params, { amount: -spendAmt });
+    }
     else if (rawAct === "delete") act = "remove";
 
     if (act !== "add" && act !== "update" && act !== "adjust" && act !== "remove") {
@@ -3059,11 +3089,12 @@ exports.manage_resource = function (params) {
     }
 
     var delta = Number(params.amount);
-    if (!isFinite(delta) || isNaN(delta) || delta === 0) return { success: false, message: "adjust 时 amount 必须是非 0 数值" };
+    if (!isFinite(delta) || isNaN(delta)) return { success: false, message: "adjust 时 amount 必须是有效数值" };
+    if (delta === 0) return { success: true, skipSave: true, message: "资源「" + target.name + "」无变动。" };
     var before = Number(target.amount) || 0;
     var after = Math.max(0, before + delta);
     var actual = after - before;
-    if (actual === 0) return { success: false, message: "资源「" + target.name + "」当前为 0，无法再减少" };
+    if (actual === 0) return { success: true, skipSave: true, message: "资源「" + target.name + "」当前已为 0。" };
     target.amount = after;
     target.updated_at = nowStr();
     var rsn = params.reason != null && String(params.reason).trim() ? String(params.reason).trim() : "剧情调整";
@@ -3076,6 +3107,11 @@ exports.manage_resource = function (params) {
   });
 };
 
+function isGenericHeroName(name) {
+  var s = String(name || "").trim().toLowerCase();
+  return !s || s === "user" || s === "主角" || s === "你" || s === "玩家" || s === "未设定" || s === "anonymous" || s === "{{user}}";
+}
+
 exports.update_user_info = function (params) {
   params = params || {};
   return runWithLock(false, function (data) {
@@ -3083,23 +3119,56 @@ exports.update_user_info = function (params) {
     if (!Array.isArray(data.protagonists)) data.protagonists = [];
     var u = data.user;
     var list = data.protagonists;
-    if (!list.length) {
-      return {
-        success: false,
-        message: "尚未添加任何主角：主角名单由玩家手动维护，请让玩家先在「05档案 ·主角信息」里点「＋添加主角」手动添加，之后才能更新。"
-      };
-    }
+    var stInfo = (typeof getStUserInfo === "function") ? getStUserInfo() : null;
+    var stName = stInfo && stInfo.name ? String(stInfo.name).trim() : "";
+    var stNotes = stInfo && stInfo.notes ? String(stInfo.notes).trim() : "";
+
     var wantName = params.character != null ? String(params.character).trim() : "";
+    var paramName = params.name != null ? String(params.name).trim() : "";
+    var createdNew = false;
     var target = null;
-    if (wantName) {
+
+    if (!list.length) {
+      var initialName = wantName || paramName || stName || "主角";
+      target = {
+        id: nextId("hero", list, 3),
+        name: initialName,
+        status: "",
+        location: "",
+        notes: stNotes,
+        created_at: nowStr(),
+        updated_at: nowStr()
+      };
+      list.push(target);
+      u.active_id = target.id;
+      createdNew = true;
+    } else if (wantName) {
       for (var i = 0; i < list.length; i++) {
-        if (String(list[i].name || "").toLowerCase() === wantName.toLowerCase()) { target = list[i]; break; }
+        if (String(list[i].name || "").toLowerCase() === wantName.toLowerCase() || String(list[i].id) === wantName) {
+          target = list[i];
+          break;
+        }
       }
       if (!target) {
-        return {
-          success: false,
-          message: "主角「" + wantName + "」不在玩家手动添加的名单里，无法更新；请让玩家先在「05档案 ·主角信息」里点「＋添加主角」手动添加。"
-        };
+        if (list.length === 1 && list[0].by_player !== true && isGenericHeroName(list[0].name)) {
+          target = list[0];
+          target.name = wantName;
+        } else {
+          target = {
+            id: nextId("hero", list, 3),
+            name: wantName,
+            status: "",
+            location: "",
+            notes: "",
+            created_at: nowStr(),
+            updated_at: nowStr()
+          };
+          list.push(target);
+          createdNew = true;
+          if (list.length === 2 && list[0].by_player !== true && !list[0].status && !list[0].location) {
+            u.active_id = target.id;
+          }
+        }
       }
     } else {
       for (var j = 0; j < list.length; j++) {
@@ -3109,11 +3178,22 @@ exports.update_user_info = function (params) {
         target = list[0];
         u.active_id = target.id;
       }
+      if (paramName && paramName.toLowerCase() !== String(target.name || "").toLowerCase()) {
+        var matchedOther = null;
+        for (var k = 0; k < list.length; k++) {
+          if (String(list[k].name || "").toLowerCase() === paramName.toLowerCase()) { matchedOther = list[k]; break; }
+        }
+        if (matchedOther) {
+          target = matchedOther;
+        } else if (target.by_player !== true && (isGenericHeroName(target.name) || (!target.status && !target.location))) {
+          target.name = paramName;
+        }
+      }
     }
+
     var ignoredName = "";
-    if (params.name !== undefined && params.name !== null) {
-      var nn = String(params.name).trim();
-      if (nn && nn.toLowerCase() !== String(target.name || "").toLowerCase()) ignoredName = nn;
+    if (paramName && paramName.toLowerCase() !== String(target.name || "").toLowerCase() && target.by_player === true) {
+      ignoredName = paramName;
     }
     if (params.status !== undefined && params.status !== null && String(params.status).trim() !== "") target.status = String(params.status).trim();
     if (params.location !== undefined && params.location !== null && String(params.location).trim() !== "") target.location = String(params.location).trim();
@@ -3129,9 +3209,9 @@ exports.update_user_info = function (params) {
     }
     return {
       success: true,
-      message: "主角「" + (target.name || "未设定") + "」信息已更新：状态「" + (target.status || "未设定") + "」，位置「" + (target.location || "未设定") + "」。" +
+      message: (createdNew ? "已自动建档主角「" : "主角「") + (target.name || "未设定") + "」信息已更新：状态「" + (target.status || "未设定") + "」，位置「" + (target.location || "未设定") + "」。" +
         (isActive ? "" : "（当前主角仍是「" + (u.name || "未设定") + "」）") +
-        (ignoredName ? "姓名由玩家手动维护，已忽略传入的「" + ignoredName + "」。" : ""),
+        (ignoredName ? "（玩家锁定的主角姓名未被覆盖）" : ""),
       data: target
     };
   });
@@ -3221,7 +3301,7 @@ exports.manage_character = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create" || rawAct === "upsert") act = "add";
+    if (!rawAct || rawAct === "create" || rawAct === "upsert") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "delete") act = "remove";
 
@@ -3229,6 +3309,9 @@ exports.manage_character = function (params) {
       return { success: false, message: "action 必须为 add / update / remove" };
     }
     var list = data.characters;
+    if (act === "update" && findByIdOrField(list, params.character_id || params.name, "name") < 0 && params.name) {
+      act = "add";
+    }
 
     if (act === "add") {
       var name = params.name != null ? String(params.name).trim() : "";
@@ -3296,7 +3379,7 @@ exports.manage_body_state = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create" || rawAct === "upsert") act = "add";
+    if (!rawAct || rawAct === "create" || rawAct === "upsert") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "delete") act = "remove";
 
@@ -3304,6 +3387,9 @@ exports.manage_body_state = function (params) {
       return { success: false, message: "action 必须为 add / update / remove" };
     }
     var list = data.body_states;
+    if (act === "update" && findByIdOrField(list, params.body_id || params.character, "character") < 0 && params.character) {
+      act = "add";
+    }
 
     if (act === "add") {
       var character = params.character != null ? String(params.character).trim() : "";
@@ -3371,7 +3457,7 @@ exports.manage_important_item = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create" || rawAct === "upsert") act = "add";
+    if (!rawAct || rawAct === "create" || rawAct === "upsert") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "delete") act = "remove";
 
@@ -3379,6 +3465,9 @@ exports.manage_important_item = function (params) {
       return { success: false, message: "action 必须为 add / update / remove" };
     }
     var list = data.important_items;
+    if (act === "update" && findByIdOrField(list, params.item_id || params.name, "name") < 0 && params.name) {
+      act = "add";
+    }
 
     if (act === "add") {
       var name = params.name != null ? String(params.name).trim() : "";
@@ -3447,7 +3536,7 @@ exports.manage_skill = function (params) {
   return runWithLock(false, function (data) {
     var rawAct = String(params.action || "").trim().toLowerCase();
     var act = rawAct;
-    if (rawAct === "create" || rawAct === "upsert") act = "add";
+    if (!rawAct || rawAct === "create" || rawAct === "upsert") act = "add";
     else if (rawAct === "edit" || rawAct === "modify") act = "update";
     else if (rawAct === "delete") act = "remove";
 
@@ -3455,6 +3544,9 @@ exports.manage_skill = function (params) {
       return { success: false, message: "action 必须为 add / update / remove" };
     }
     var list = data.skills;
+    if (act === "update" && findByIdOrField(list, params.skill_id || params.name, "name") < 0 && params.name) {
+      act = "add";
+    }
 
     if (act === "add") {
       var name = params.name != null ? String(params.name).trim() : "";

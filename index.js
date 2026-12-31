@@ -12,7 +12,7 @@ import {
 import { extension_settings, getContext } from '../../../extensions.js';
 
 const EXTENSION_NAME = 'st-task-shop';
-const VERSION = '4.1.2';
+const VERSION = '4.2.0';
 const PROMPT_TAG = 'st_task_shop_system';
 const TAIL_PROMPT_TAG = 'st_task_shop_tail_protocol';
 const DATA_PATH = '/sdcard/Download/Operit/task_shop_data.json';
@@ -61,13 +61,13 @@ const INNER_CODE_FENCE_RE = /```(?:json|javascript|js|xml|text)?\s*([\s\S]*?)\s*
 const TOOL_SCHEMA_CHEATSHEET = [
     '可用工具与参数说明（name 填工具名，params 填对应 JSON 对象）：',
     '- set_system_identity: {system_name*(必填), genre, points_name, time_unit, theme("stardust|xianxia|romance|fantasy|modern"), story_label, shop_refresh_interval, task_refresh_interval}',
-    '- advance_story_time: {delta*(正数推进量), label(新阶段标签)}',
+    '- advance_story_time: {delta*(推进量,0仅改阶段标签), label(新阶段标签)}',
     '- manage_task: {action*("publish|accept|complete|fail|update|remove"), task_id(ID或标题), title(publish必填), description, type("main|side|available"或自定义类型), reward(数字), reward_resources("资源名:数量"), reward_props("道具名:数量"), time_limit(数字,0不限时), penalty(数字), note}',
     '- adjust_points: {amount*(正数增加/负数扣减), reason}',
-    '- manage_resource: {action*("add|update|adjust|remove"), resource_id(ID或资源名), name, amount(数字), unit, icon, description, reason}',
-    '- manage_prop: {action*("add|update|consume|equip|remove"), prop_id(ID或道具名), name(add必填), category, effect, description, quantity(数字,默认1), slot(equip部位), icon}',
+    '- manage_resource: {action*("add|update|adjust|set|remove"), resource_id(ID或资源名), name, amount(数字), unit, icon, description, reason}',
+    '- manage_prop: {action*("add|update|consume|equip|remove"), prop_id(ID或道具名), name(add必填), category, effect, description, quantity(正整数,默认1), slot(equip部位), icon}',
     '- manage_shop: {action*("add|update|remove|buy|clear"), item_id(ID或商品名), name(add必填), category, effect, description, cost(数字), cost_resources("资源名:数量"), stock(-1无限), stock_max(-1不补货), quantity(buy数量), icon}',
-    '- update_user_info: {character(已添加主角名,省略则当前主角), status, location, notes}',
+    '- update_user_info: {character(主角名,省略则当前酒馆{{user}},不存在会自动建档), name(主角姓名), status, location, notes}',
     '- manage_equipment: {action*("add|update|unequip|remove"), equipment_id(ID/名称/部位), name, slot, effect, icon}',
     '- manage_character: {action*("add|update|remove"), character_id, name, occupation, personality, body_features, pubic_hair, fetishes, hobbies, likes, residence, other_info}',
     '- manage_body_state: {action*("add|update|remove"), body_id, character, pussy, mons, vagina, uterus, uterine_semen, lower_abdomen, nipples, anus, intestines, tattoos}',
@@ -171,6 +171,21 @@ const RUNTIME_CRITICAL_CSS = `
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65) !important;
     font-size: 13px !important;
 }
+.st-task-shop-pill-open {
+    margin-left: auto;
+    border: 1px solid rgba(240, 184, 101, 0.42);
+    background: rgba(240, 184, 101, 0.14);
+    color: #f6d59d;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.st-task-shop-pill-open:hover {
+    background: rgba(240, 184, 101, 0.28);
+}
 `;
 
 function ensureRuntimeCss() {
@@ -197,6 +212,16 @@ function getSettings() {
         s.autoApplyUpdates = true;
         s.fallbackQuietExtract = false;
         s.v41Migrated = true;
+    }
+    // Refresh built-in tail/quiet schema cheatsheet once on v4.2+ if still using v4.1 default wording
+    if (!s.v42Migrated) {
+        if (typeof s.tailProtocolPrompt === 'string' && s.tailProtocolPrompt.includes('character(主角名,省略则当前主角)')) {
+            s.tailProtocolPrompt = TAIL_PROTOCOL_DEFAULT;
+        }
+        if (typeof s.quietExtractPrompt === 'string' && s.quietExtractPrompt.includes('character(主角名,省略则当前主角)')) {
+            s.quietExtractPrompt = QUIET_EXTRACT_PROMPT_DEFAULT;
+        }
+        s.v42Migrated = true;
     }
     if (s.autoApplyUpdates === undefined) s.autoApplyUpdates = true;
     if (s.fallbackQuietExtract === undefined) s.fallbackQuietExtract = false;
@@ -251,6 +276,51 @@ function saveStore(isChat, ctx) {
     }
 }
 
+function getSillyTavernUserInfo() {
+    try {
+        const ctx = getContext();
+        const name = String(ctx?.name1 || '').trim();
+        const rawDesc = String(ctx?.powerUserSettings?.persona_description || '').replace(/\s+/g, ' ').trim();
+        const notes = rawDesc ? rawDesc.slice(0, 120) : '';
+        return { name, notes };
+    } catch {
+        return { name: '', notes: '' };
+    }
+}
+
+function ensureProtagonistSeeded(data, { persist = false } = {}) {
+    if (!data || !sharedMod) return data;
+    if (!Array.isArray(data.protagonists)) data.protagonists = [];
+    const { store, isChat, ctx } = getChatStoreObject();
+    if (data.protagonists.length === 0 && !store.userSeeded) {
+        const stUser = getSillyTavernUserInfo();
+        if (stUser.name) {
+            const now = sharedMod.nowStr();
+            const hero = {
+                id: 'hero_001',
+                name: stUser.name,
+                status: '',
+                location: '',
+                notes: stUser.notes,
+                created_at: now,
+                updated_at: now,
+            };
+            data.protagonists.push(hero);
+            if (!data.user || typeof data.user !== 'object') data.user = sharedMod.defaultUser();
+            data.user.active_id = hero.id;
+            data.user.name = hero.name;
+            data.user.notes = hero.notes;
+            data.user.updated_at = now;
+            if (persist && isChat) {
+                store.userSeeded = true;
+                store.data = deepClone(data);
+                saveStore(isChat, ctx);
+            }
+        }
+    }
+    return data;
+}
+
 function readCurrentRawData() {
     const { store, isChat } = getChatStoreObject();
     const val = isChat ? store.data : store.fallbackData;
@@ -261,10 +331,14 @@ function readCurrentRawData() {
     return deepClone(val);
 }
 
-function readCurrentNormalizedData() {
+function readCurrentNormalizedData({ seedUser = true } = {}) {
     if (!sharedMod) return null;
     const raw = readCurrentRawData();
-    return raw ? sharedMod.normalizeData(raw) : sharedMod.defaultData();
+    const data = raw ? sharedMod.normalizeData(raw) : sharedMod.defaultData();
+    if (seedUser) {
+        ensureProtagonistSeeded(data, { persist: false });
+    }
+    return data;
 }
 
 async function writeNormalizedDataDirect(dataObj) {
@@ -344,8 +418,14 @@ function createToolsShim() {
                     parsed = String(content);
                 }
                 if (p === DATA_PATH) {
-                    if (isChat) store.data = parsed;
-                    else store.fallbackData = parsed;
+                    if (isChat) {
+                        store.data = parsed;
+                        if (Array.isArray(parsed?.protagonists) && parsed.protagonists.length > 0) {
+                            store.userSeeded = true;
+                        }
+                    } else {
+                        store.fallbackData = parsed;
+                    }
                     saveStore(isChat, ctx);
                     syncPromptInjection(parsed);
                     fileListeners.forEach((fn) => {
@@ -468,6 +548,7 @@ function syncPromptInjection(explicitData = null) {
     }
     const raw = explicitData || readCurrentRawData();
     const data = raw ? sharedMod.normalizeData(raw) : sharedMod.defaultData();
+    ensureProtagonistSeeded(data, { persist: !explicitData });
     if (data.world && data.world.prompt_enabled === false) {
         setExtensionPrompt(PROMPT_TAG, '', extension_prompt_types.IN_PROMPT, 0, false, extension_prompt_roles.SYSTEM);
         setExtensionPrompt(TAIL_PROMPT_TAG, '', extension_prompt_types.IN_CHAT, 0, false, extension_prompt_roles.SYSTEM);
@@ -477,7 +558,11 @@ function syncPromptInjection(explicitData = null) {
     setExtensionPrompt(PROMPT_TAG, block, extension_prompt_types.IN_PROMPT, 0, false, extension_prompt_roles.SYSTEM);
 
     if (settings.updateMode !== 'toolcall') {
-        const tailText = String(settings.tailProtocolPrompt || TAIL_PROTOCOL_DEFAULT).trim();
+        const stUser = getSillyTavernUserInfo();
+        const userHint = stUser.name
+            ? `\n当前酒馆用户({{user}})：${stUser.name}（若主角未设定或剧情需要，可直接用 update_user_info 以此为主角或按剧情自动建档）。`
+            : '';
+        const tailText = String(settings.tailProtocolPrompt || TAIL_PROTOCOL_DEFAULT).trim() + userHint;
         setExtensionPrompt(TAIL_PROMPT_TAG, tailText, extension_prompt_types.IN_CHAT, 0, false, extension_prompt_roles.SYSTEM);
     } else {
         setExtensionPrompt(TAIL_PROMPT_TAG, '', extension_prompt_types.IN_CHAT, 0, false, extension_prompt_roles.SYSTEM);
@@ -517,8 +602,11 @@ function normalizeToolParams(toolName, rawParams) {
         if (p.amount === undefined) p.amount = p.delta ?? p.points ?? p.value;
     } else if (toolName === 'advance_story_time') {
         if (p.delta === undefined) p.delta = p.amount ?? p.time ?? p.days ?? p.step;
+    } else if (toolName === 'update_user_info') {
+        if (p.character === undefined && p.target !== undefined) p.character = p.target;
     } else if (toolName === 'manage_task') {
         if (p.task_id === undefined && p.id !== undefined) p.task_id = p.id;
+        if (!p.action && p.title && !p.task_id) p.action = 'publish';
         if (p.reward_resources && typeof p.reward_resources === 'object') {
             p.reward_resources = objectToColonPairList(p.reward_resources);
         }
@@ -528,27 +616,35 @@ function normalizeToolParams(toolName, rawParams) {
     } else if (toolName === 'manage_prop') {
         if (p.prop_id === undefined && p.id !== undefined) p.prop_id = p.id;
         if (p.quantity === undefined && p.count !== undefined) p.quantity = p.count;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_shop') {
         if (p.item_id === undefined && p.id !== undefined) p.item_id = p.id;
         if (p.cost === undefined && p.price !== undefined) p.cost = p.price;
+        if (!p.action) p.action = 'add';
         if (p.cost_resources && typeof p.cost_resources === 'object') {
             p.cost_resources = objectToColonPairList(p.cost_resources);
         }
     } else if (toolName === 'manage_resource') {
         if (p.resource_id === undefined && p.id !== undefined) p.resource_id = p.id;
         if (p.amount === undefined && p.delta !== undefined) p.amount = p.delta;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_equipment') {
         if (p.equipment_id === undefined && p.id !== undefined) p.equipment_id = p.id;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_character') {
         if (p.character_id === undefined && p.id !== undefined) p.character_id = p.id;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_body_state') {
         if (p.body_id === undefined && p.id !== undefined) p.body_id = p.id;
         if (p.character === undefined && p.name !== undefined) p.character = p.name;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_important_item') {
         if (p.item_id === undefined && p.id !== undefined) p.item_id = p.id;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_skill') {
         if (p.skill_id === undefined && p.id !== undefined) p.skill_id = p.id;
         if (p.character === undefined && p.owner !== undefined) p.character = p.owner;
+        if (!p.action) p.action = 'add';
     } else if (toolName === 'manage_custom_table') {
         if (p.table_id === undefined && p.id !== undefined) p.table_id = p.id;
         if (Array.isArray(p.columns)) p.columns = p.columns.join(',');
@@ -562,8 +658,17 @@ function normalizeToolParams(toolName, rawParams) {
     ];
     for (const nk of numericKeys) {
         if (typeof p[nk] === 'string' && p[nk].trim() !== '') {
-            const num = Number(p[nk].trim());
-            if (!Number.isNaN(num)) p[nk] = num;
+            const trimmed = p[nk].trim();
+            const num = Number(trimmed);
+            if (!Number.isNaN(num)) {
+                p[nk] = num;
+            } else {
+                const m = trimmed.replace(/^[x×*]\s*/i, '').match(/^[+-]?\d+(?:\.\d+)?/);
+                if (m) {
+                    const parsedNum = Number(m[0]);
+                    if (!Number.isNaN(parsedNum)) p[nk] = parsedNum;
+                }
+            }
         }
     }
     return p;
@@ -588,6 +693,7 @@ function registerToolsFromMetadata(toolsSource, toolsShim) {
     }, {
         Tools: toolsShim,
         complete: completeShim,
+        getStUserInfo: getSillyTavernUserInfo,
     });
 
     const ctx = getContext();
@@ -910,11 +1016,17 @@ function renderFloorPillForMessage(mesId) {
         <summary>
             <i class="fa-solid fa-star st-task-shop-floor-pill-icon"></i>
             <span>${escapeHtml(summaryText)}</span>
+            <button type="button" class="st-task-shop-pill-open">打开面板</button>
         </summary>
         <ul class="st-task-shop-floor-pill-list">
             ${logObj.items.map((it) => `<li class="${it.ok ? '' : 'err'}"><b>${escapeHtml(it.name)}</b>：${escapeHtml(it.message)}</li>`).join('')}
         </ul>
     `;
+    details.querySelector('.st-task-shop-pill-open')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPanel();
+    });
     mesEl.appendChild(details);
 }
 
@@ -1263,7 +1375,7 @@ function ensureModalDom() {
             <div class="st-task-shop-topbar">
                 <div class="st-task-shop-topbar-title">
                     <i class="fa-solid fa-star"></i>
-                    <span>星尘系统 · Task Shop 4.1</span>
+                    <span>星尘系统 · Task Shop ${VERSION}</span>
                 </div>
                 <div class="st-task-shop-topbar-actions">
                     <button type="button" class="st-task-shop-btn" id="st_task_shop_extract_btn" title="从最后一条 AI 回复提取系统更新">
@@ -1339,6 +1451,8 @@ async function openPanel() {
     if (!modal || !iframe) return;
 
     updateUndoButtonState();
+    updateFloatingBallBadge(0, false);
+    const seededLatest = ensureProtagonistSeeded(readCurrentNormalizedData({ seedUser: false }), { persist: true });
     modal.style.display = 'flex';
     modal.classList.add('open');
     if (typeof modal.showModal === 'function' && !modal.open) {
@@ -1354,9 +1468,8 @@ async function openPanel() {
         if (panelBridgeHandler) {
             panelBridgeHandler.postMessage(JSON.stringify({ action: 'refresh_if_changed', payload: {} }));
         }
-        const latestData = readCurrentNormalizedData();
-        if (latestData) {
-            try { iframe.contentWindow.renderAll(latestData); } catch {}
+        if (seededLatest) {
+            try { iframe.contentWindow.renderAll(seededLatest); } catch {}
         }
         return;
     }

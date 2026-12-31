@@ -934,7 +934,7 @@ var CLEAR_AI_DEFAULTS = {
 };
 function clearAiGenerated(data) {
   var report = {
-    removed: { props: 0, shop_items: 0, tasks: 0, resources: 0, resource_ledger: 0, equipment: 0, characters: 0, body_states: 0, important_items: 0, skills: 0, custom_tables: 0, table_rows: 0, ai_categories: 0, ai_task_types: 0 },
+    removed: { props: 0, shop_items: 0, tasks: 0, resources: 0, resource_ledger: 0, equipment: 0, characters: 0, body_states: 0, important_items: 0, skills: 0, custom_tables: 0, table_rows: 0, ai_categories: 0, ai_task_types: 0, protagonists: 0 },
     cleared_fields: 0,
     kept: { protagonists: 0, categories: 0, task_types: 0 }
   };
@@ -1121,14 +1121,21 @@ function clearAiGenerated(data) {
     data.task_types = keepTT;
   }
 
-  /* 主角名单由玩家手动维护：一条都不删，只把 AI 补充的字段还原 */
+  /* 主角名单：保留玩家手动添加的（并还原 AI 补充字段），清掉纯 AI 新增的 */
   if (Array.isArray(data.protagonists)) {
+    var keptHeroes = [];
     for (var pi = 0; pi < data.protagonists.length; pi++) {
       var hero = data.protagonists[pi];
       if (!hero) continue;
-      report.cleared_fields += stripToPlayerFields(hero, CLEAR_AI_FIELDS.protagonist, null);
-      report.kept.protagonists++;
+      if (hero.by_player === true) {
+        report.cleared_fields += stripToPlayerFields(hero, CLEAR_AI_FIELDS.protagonist, null);
+        keptHeroes.push(hero);
+        report.kept.protagonists++;
+      } else {
+        R.protagonists++;
+      }
     }
+    data.protagonists = keptHeroes;
   }
 
   /* 清掉已删除资源在玩家商品/任务里的悬空引用 */
@@ -1835,7 +1842,7 @@ function buildBlock(data) {
   lines.push("1. 身份与时间：剧情切换题材/系统时用 set_system_identity；时间流逝/过夜/换章时用 advance_story_time（自动结算超时任务与刷新周期）。");
   lines.push("2. 任务闭环：用 manage_task 执行 publish(发布 main/side/available 或上方自定义类型的任务，支持限时、超时扣分、资源与道具奖励) / accept(接取) / complete(达成条件直接完成并发放奖励，无需分步审核) / fail / update / remove。");
   lines.push("3. 经济与背包：剧情奖惩货币用 adjust_points，特殊资源用 manage_resource；背包道具用 manage_prop(add/update/consume/equip/remove)，商城用 manage_shop(add/update/remove/buy)。");
-  lines.push("4. 档案实时同步：主角状态与位置变化用 update_user_info（可传 character=名单里已添加的角色名指定更新谁；主角名单只能由玩家在插件里手动添加，不要自行新增角色），装备用 manage_equipment；人物与剧情档案用 manage_character / manage_body_state / manage_important_item / manage_skill / manage_custom_table 实时更新（同名自动合并更新）。");
+  lines.push("4. 档案实时同步：主角状态、位置与备注用 update_user_info 实时更新（默认自动关联酒馆 {{user}}；若剧情出现主角姓名或多位主角，直接传 character / name 即可自动建档或更新，玩家手动锁定的主角姓名不会被覆盖），装备用 manage_equipment；人物与剧情档案用 manage_character / manage_body_state / manage_important_item / manage_skill / manage_custom_table 实时更新（同名自动合并更新）。");
   lines.push("5. 玩家设定保护：玩家在界面手动添加的条目（道具/商城分类、任务类型、主角、角色档案、商城商品、任务等）是固定设定——不要覆盖、改名或删除它们；AI 需要新内容时请新建自己的条目（分类与任务类型也可按剧情新建，新建的自动标为 AI 生成，玩家可一键设为固定），不要用 clear 清空或重新生成覆盖玩家内容。");
   lines.push("6. 自主决策：以上工具 AI 都可按剧情自行判断并直接调用——花货币买商品（manage_shop buy）、使用或消耗或穿戴道具（manage_prop consume/equip）、接取与完成任务并领奖（manage_task accept/complete）、发放或扣减货币（adjust_points）、增减资源（manage_resource adjust）、推进时间（advance_story_time）；不必等玩家点名或先征求同意，这些操作本身就是推动剧情走向的手段。");
   lines.push("7. 道具数量与商城刷新：道具用掉就少——剧情里消耗/使用/给出道具必须调用 manage_prop(consume)并按实际数量填 quantity，扣到 0 会自动移出背包并记入【近期已用道具】，之后不能再当它还在；AI 自己用道具同样要扣数量，用前先看【道具背包】的 ×N，不够就先 add 或改剧情，别硬用。equip 穿戴同样从背包扣 1 件。商城按刷新周期自动刷新：advance_story_time 会把设了 stock_max 的商品补货回上限并报「商城已刷新」，看到【待办】就按剧情用 manage_shop 上新或调整（可先 clear 清掉过期的 AI 商品，玩家手动上架的不受影响）；buy 会扣余额/资源与库存，库存 0 就买不了。");
@@ -1845,7 +1852,7 @@ function buildBlock(data) {
 
   var heroes = Array.isArray(data && data.protagonists) ? data.protagonists : [];
   if (heroes.length > 1) {
-    lines.push("【主角名单】（玩家手动添加，共 " + heroes.length + " 位；当前主角为「" + (u.name || "未设定") + "」；更新某位主角用 update_user_info 并传 character=角色名，名单外的角色必须由玩家手动添加）");
+    lines.push("【主角名单】（共 " + heroes.length + " 位；当前主角为「" + (u.name || "未设定") + "」；更新或新增主角用 update_user_info 并传 character=角色名）");
     for (var hi = 0; hi < heroes.length && hi < 24; hi++) {
       var hh = heroes[hi];
       var isCur = String(hh.id) === String(u.active_id || "");

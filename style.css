@@ -316,6 +316,23 @@
     color: #f0b865;
 }
 
+.st-task-shop-pill-open {
+    margin-left: auto;
+    border: 1px solid rgba(240, 184, 101, 0.42);
+    background: rgba(240, 184, 101, 0.14);
+    color: #f6d59d;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.st-task-shop-pill-open:hover {
+    background: rgba(240, 184, 101, 0.28);
+}
+
 .st-task-shop-floor-pill-list {
     margin: 6px 0 2px;
     padding-left: 16px;
