@@ -1,0 +1,11 @@
+{
+  "display_name": "星尘系统 (Task Shop 4.0)",
+  "loading_order": 50,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Operit Community (SillyTavern Adapter)",
+  "version": "4.1.1",
+  "homePage": "https://github.com/xiaogu619520/st-task-shop"
+}

@@ -1,0 +1,344 @@
+/* Hide raw update tags in chat messages even during live streaming */
+.mes_text task_shop_updates {
+    display: none !important;
+}
+
+#st_task_shop_modal {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    z-index: 2147483000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+#st_task_shop_modal[open],
+#st_task_shop_modal.open {
+    display: flex;
+}
+
+#st_task_shop_modal::backdrop {
+    background: rgba(6, 8, 14, 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+.st-task-shop-window {
+    width: 100%;
+    height: 100%;
+    background: #0f121b;
+    border: none;
+    border-radius: 0;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.st-task-shop-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px 14px;
+    background: #121622;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    color: #f3efe8;
+    font-size: 13px;
+    font-weight: 600;
+    flex: 0 0 auto;
+}
+
+.st-task-shop-topbar-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.st-task-shop-topbar-title i {
+    color: #f3ba63;
+}
+
+.st-task-shop-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.st-task-shop-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+    color: #f3efe8;
+    border-radius: 8px;
+    padding: 5px 10px;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1.2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.st-task-shop-btn:hover:not(:disabled) {
+    background: rgba(255, 200, 120, 0.18);
+    border-color: rgba(255, 200, 120, 0.45);
+}
+
+.st-task-shop-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.st-task-shop-btn.danger:hover:not(:disabled) {
+    background: rgba(255, 110, 110, 0.22);
+    border-color: rgba(255, 110, 110, 0.48);
+}
+
+#st_task_shop_iframe {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: none;
+    background: #0b0e17;
+}
+
+.st-task-shop-floating-ball {
+    position: fixed !important;
+    inset: auto !important;
+    margin: 0 !important;
+    right: 16px;
+    bottom: 88px;
+    z-index: 2147482900;
+    width: 50px;
+    height: 50px;
+    border: 1.5px solid rgba(255, 220, 150, 0.72);
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #ffe9b3, #c98236 58%, #4d2327);
+    color: #fff8e8;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 16px rgba(255, 180, 75, 0.32);
+    cursor: grab;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    transition: box-shadow 0.18s ease, transform 0.15s ease;
+}
+
+.st-task-shop-floating-ball:hover {
+    transform: scale(1.06);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 22px rgba(255, 198, 98, 0.58);
+}
+
+.st-task-shop-floating-ball.dragging {
+    cursor: grabbing;
+    transform: scale(1.08);
+    transition: none;
+}
+
+.st-task-shop-floating-ball.pulse {
+    animation: stTaskShopPulse 0.9s ease-out;
+}
+
+@keyframes stTaskShopPulse {
+    0% { box-shadow: 0 0 0 0 rgba(255, 196, 97, 0.85); }
+    100% { box-shadow: 0 0 0 18px rgba(255, 196, 97, 0); }
+}
+
+.st-task-shop-ball-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #e05247;
+    border: 1.5px solid #181c28;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+    pointer-events: none;
+    display: none;
+}
+
+.st-task-shop-ball-badge.ok {
+    background: #2f9e66;
+}
+
+.st-task-shop-update-card {
+    position: fixed;
+    right: 16px;
+    bottom: 148px;
+    z-index: 2147482950;
+    width: min(430px, calc(100vw - 28px));
+    max-height: min(68vh, 600px);
+    overflow: auto;
+    padding: 14px;
+    color: #f3efe8;
+    background: rgba(18, 22, 34, 0.98);
+    border: 1px solid rgba(255, 200, 130, 0.42);
+    border-radius: 14px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-size: 13px;
+}
+
+.st-task-shop-update-title,
+.st-task-shop-update-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.st-task-shop-update-title {
+    justify-content: space-between;
+}
+
+.st-task-shop-update-title b {
+    flex: 1;
+    color: #ffdca3;
+}
+
+.st-task-shop-update-dismiss {
+    border: 0;
+    background: transparent;
+    color: #c7c1b7;
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.st-task-shop-update-summary {
+    margin: 8px 0;
+    color: #d7d0c4;
+    line-height: 1.45;
+}
+
+.st-task-shop-update-json {
+    max-height: 230px;
+    overflow: auto;
+    padding: 10px;
+    margin: 0;
+    color: #f5d89a;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 12px;
+}
+
+.st-task-shop-update-errors {
+    margin-top: 8px;
+    color: #ffaaa5;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.st-task-shop-update-actions {
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.st-task-shop-update-apply,
+.st-task-shop-update-dismiss.secondary {
+    border: 1px solid rgba(255, 211, 140, 0.45);
+    border-radius: 8px;
+    padding: 6px 12px;
+    color: #fff4dc;
+    background: rgba(191, 117, 45, 0.38);
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.st-task-shop-update-dismiss.secondary {
+    color: #d9d2c6;
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.st-task-shop-update-apply:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Floor summary pill attached under cleaned AI message */
+.st-task-shop-floor-pill {
+    margin-top: 8px;
+    border: 1px solid rgba(235, 178, 98, 0.28);
+    background: rgba(22, 26, 38, 0.55);
+    border-radius: 9px;
+    padding: 5px 10px;
+    font-size: 12px;
+    color: rgba(243, 232, 212, 0.85);
+}
+
+.st-task-shop-floor-pill > summary {
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+}
+
+.st-task-shop-floor-pill > summary::-webkit-details-marker {
+    display: none;
+}
+
+.st-task-shop-floor-pill-icon {
+    color: #f0b865;
+}
+
+.st-task-shop-floor-pill-list {
+    margin: 6px 0 2px;
+    padding-left: 16px;
+    color: rgba(230, 224, 212, 0.78);
+    line-height: 1.55;
+}
+
+.st-task-shop-floor-pill-list li.err {
+    color: #ff9c96;
+}
+
+@media (max-width: 640px) {
+    .st-task-shop-floating-ball {
+        width: 46px;
+        height: 46px;
+        font-size: 18px;
+    }
+    .st-task-shop-update-card {
+        right: 12px;
+        bottom: 132px;
+        width: calc(100vw - 24px);
+    }
+    .st-task-shop-btn span.hide-sm {
+        display: none;
+    }
+}
